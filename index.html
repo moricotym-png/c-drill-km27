@@ -120,6 +120,18 @@ mark{background:linear-gradient(transparent 58%,var(--hl) 58%);color:inherit;pad
 .relipa{font-size:12px;opacity:.75;font-family:var(--f-ipa,inherit)}.relja{font-size:12.5px;opacity:.85;flex-basis:100%}
 .say.mini{padding:2px 6px;min-height:0;border-radius:999px;font-size:11px;line-height:1}.say.mini svg{width:14px;height:14px}
 .synant .tag,.rel .tag{display:inline-block;font-size:11px;font-weight:700;color:var(--on-primary);background:var(--primary);border-radius:999px;padding:1px 8px;margin-bottom:2px}
+.gm-card{border:2px solid var(--primary)}.gm-bk{display:flex;gap:8px;align-items:center;margin-top:6px}.gm-bk select{font-size:14px;padding:4px;border-radius:8px}
+.gm-rank{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}.gm-rank.final{grid-template-columns:1fr 1fr}
+.gm-p{background:var(--card);border:1.5px solid var(--line);border-radius:12px;padding:6px 4px;text-align:center;font-size:11px;display:flex;flex-direction:column;align-items:center;gap:1px}
+.gm-p.me{border-color:var(--primary);background:var(--primary);color:var(--on-primary)}.gm-av{font-size:24px;line-height:1.1}.gm-pl{font-weight:800}.gm-pn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}.gm-p b{font-size:14px}
+.gm-info{display:flex;justify-content:space-between;align-items:center;margin:4px 2px 8px;font-size:14px}.gm-combo{color:#E08A00;font-weight:900;font-size:18px}
+.gm-board{display:grid;grid-template-columns:1fr 1fr;gap:10px;background:#1F6E52;border-radius:16px;padding:12px;border:6px solid #8A5A2B}
+.gm-col{display:flex;flex-direction:column;gap:10px}
+.gm-c{min-height:58px;border-radius:12px;border:2px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:#fff;font-size:17px;font-weight:800;padding:6px;line-height:1.25;word-break:break-word}
+.gm-c.en{font-family:var(--f-word,inherit);color:#FFE98A}.gm-c.on{background:#FFE98A;color:#1F3A2E;border-color:#FFE98A;transform:scale(1.03)}
+.gm-c.done{opacity:.15}.gm-c.bad{background:var(--ng);border-color:var(--ng);animation:shake .3s}
+@keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.gm-tb i{background:#E08A00}.gm-big{font-size:34px;font-weight:900;text-align:center;margin:6px 0}.gm-help{text-align:center;margin-top:8px}
 .opt.en{font-family:var(--f-word);font-weight:600;font-size:18px}
 .opt.is-ok{border-color:var(--ok);background:var(--ok-bg);color:var(--ok)}
 .opt.is-ng{border-color:var(--ng);background:var(--ng-bg);color:var(--ng)}
@@ -408,7 +420,7 @@ const SEED=[
 ];
 
 const KEY="c-drill-v1";
-const APP_VER="2026-11-28c"; // 画面を変えたら上げる（設定の一番下に表示。新しい版があれば自動で読みこみ直す）
+const APP_VER="2026-12-14a"; // 画面を変えたら上げる（設定の一番下に表示。新しい版があれば自動で読みこみ直す）
 const DAYS=[0,1,3,7,14,30,60];
 const LV=["未学習","Lv.1","Lv.2","Lv.3","Lv.4","Lv.5","定着"];
 const TYPES={en2ja:"英語を見て意味を選ぶ",ja2en:"意味を見て英語を選ぶ",cloze:"例文の空欄に入る語を選ぶ",listen:"発音を聞いて意味を選ぶ",spell:"つづりを書く（Lv.2から）",para:"ふつうの英語からネイティブの表現を選ぶ"};
@@ -645,11 +657,77 @@ function busyOff(){const el=document.getElementById("busy");if(el)el.hidden=true
 const fmtMB=n=>n>=1048576?(n/1048576).toFixed(1)+"MB":Math.max(1,Math.round(n/1024))+"KB";
 function toast(msg){const t=document.getElementById("toast");t.textContent=msg;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{t.hidden=true},2600);}
 
+/* ---------- 単語バトル（ゲーム）：60秒で英語と意味のペアをできるだけ早く合わせる。ライバル3人とスコアを競う ---------- */
+let GM=null,gmTimer=null;
+const GM_RIVALS=[{n:"ティラノ先生",e:"🦖"},{n:"ロボ太",e:"🤖"},{n:"くまお",e:"🐻"}];
+const shortJa=t=>{let s=String(t||"").split(/[、，,；;／\/（(]/)[0].trim();if(s.length>11)s=s.slice(0,11)+"…";return s||String(t||"").slice(0,11);};
+function gmPool(){ // 覚えた単語（復習の日が近い順）を中心に、足りなければ未学習も
+  const off=S.settings.newOff||{},bk=(S.settings.game||{}).book||"all";
+  const ok=w=>w.w&&w.ja&&w.w.length<=28&&(bk==="all"||bookOf(w.set)===bk);
+  const learned=S.words.filter(w=>w.stage>0&&ok(w)).sort((a,b)=>(a.due||"").localeCompare(b.due||""));
+  const pool=shuffle(learned.slice(0,300));
+  if(pool.length<40)pool.push(...shuffle(S.words.filter(w=>!w.stage&&ok(w)&&!off[bookOf(w.set)])).slice(0,60));
+  return pool;}
+function gmDeal(){ // 5組を配る（意味がかぶらないように）
+  const out=[],seen=new Set();
+  while(out.length<5&&GM.pool.length){const w=GM.pool.shift();const j=shortJa(w.ja);if(seen.has(j))continue;seen.add(j);out.push(w);}
+  if(out.length<5){GM.pool=shuffle(gmPool());if(GM.pool.length<5)return false;return gmDeal();}
+  GM.en=shuffle(out.map(w=>w.id));GM.ja=shuffle(out.map(w=>w.id));GM.done=new Set();GM.pick=null;GM.bad=null;return true;}
+function gmStart(){
+  const pool=gmPool();if(pool.length<5){toast("単語が5語以上必要です");return;}
+  const best=(S.stats.gameBest||0),base=Math.max(900,best);
+  GM={pool,score:0,combo:0,maxCombo:0,right:0,miss:0,wrongIds:new Set(),start:Date.now(),end:Date.now()+60000,last:Date.now(),
+    rivals:GM_RIVALS.map((r,i)=>({...r,s:0,rate:base*[0.62,0.85,1.08][i]/60000*(0.9+Math.random()*0.2)})),over:false};
+  gmDeal();clearInterval(gmTimer);gmTimer=setInterval(gmTick,200);render();window.scrollTo(0,0);}
+function gmTick(){if(!GM||GM.over)return;const now=Date.now(),dt=now-GM.last;GM.last=now;
+  GM.rivals.forEach(r=>{r.f=(r.f||0)+r.rate*dt*(0.4+Math.random()*1.2);r.s=Math.floor(r.f/10)*10;}); // ライバルは少しずつ、むらのある速さで点を取る
+  if(now>=GM.end){gmFinish();return;}
+  const t=document.getElementById("gm-time");if(t)t.textContent=Math.ceil((GM.end-now)/1000);
+  const bar=document.getElementById("gm-tbar");if(bar)bar.style.width=Math.max(0,(GM.end-now)/600)+"%";
+  const rk=document.getElementById("gm-rank");if(rk)rk.innerHTML=gmRankHTML();}
+function gmRanks(){return[{n:"あなた",e:"😀",s:GM.score,me:true},...GM.rivals].sort((a,b)=>b.s-a.s);}
+function gmRankHTML(){return gmRanks().map((p,i)=>`<div class="gm-p${p.me?" me":""}"><span class="gm-pl">${i===0?"👑":i+1+"位"}</span><span class="gm-av">${p.e}</span><span class="gm-pn">${esc(p.n)}</span><b>${p.s.toLocaleString()}</b></div>`).join("");}
+function gmTap(side,id){if(!GM||GM.over||GM.done.has(id))return;
+  if(side==="en"){GM.pick=id;GM.bad=null;if(S.settings.gameSay!==false){const w=byId(id);if(w)speak(w.w);}render();return;}
+  if(!GM.pick){GM.bad=null;GM.hint=true;render();return;}
+  if(GM.pick===id){GM.combo++;GM.maxCombo=Math.max(GM.maxCombo,GM.combo);GM.right++;GM.score+=100+Math.min(GM.combo-1,10)*20;GM.done.add(id);GM.pick=null;GM.flash=id;
+    if(GM.done.size===5){GM.score+=200;GM.allBonus=Date.now();gmDeal();}}
+  else{GM.combo=0;GM.miss++;GM.wrongIds.add(GM.pick);GM.bad=id;GM.end-=2000;}
+  render();}
+function gmFinish(){if(!GM||GM.over)return;GM.over=true;clearInterval(gmTimer);
+  const t=today(),d=S.days[t]||(S.days[t]={n:0,c:0}),ms=Math.min(70000,Date.now()-GM.start);
+  d.t=(d.t||0)+ms;S.stats.timeMs+=ms;d.n+=GM.right+GM.miss;d.c+=GM.right;S.stats.correct+=GM.right;
+  GM.rank=gmRanks().findIndex(p=>p.me)+1;GM.prevBest=S.stats.gameBest||0;GM.newBest=GM.score>GM.prevBest;if(GM.newBest)S.stats.gameBest=GM.score;
+  S.stats.games=(S.stats.games||0)+1;if(GM.rank===1)S.stats.gameWins=(S.stats.gameWins||0)+1;
+  const stars=[0,3,2,1,0][GM.rank]||0;S.stats.stars+=stars;GM.stars=stars;
+  GM.wrongIds.forEach(id=>{const w=byId(id);if(w&&w.stage>0){w.ng=(w.ng||0)+1;w.stage=1;w.due=addDays(t,1);}}); // まちがえた単語は明日の復習へ
+  save();render();window.scrollTo(0,0);}
+function renderGame(){
+  if(GM.over){const ws=[...GM.wrongIds].map(byId).filter(Boolean);const acc=GM.right+GM.miss?Math.round(GM.right/(GM.right+GM.miss)*100):0;
+    return`<article class="card sum gm-sum"><p class="kicker">単語バトル</p><p class="gm-big">${GM.rank===1?"🏆 1位！":GM.rank+"位"}</p>
+      <div class="gm-rank final">${gmRankHTML()}</div>
+      <div class="stats"><div class="stat"><span>スコア</span><b>${GM.score.toLocaleString()}</b></div><div class="stat"><span>正解</span><b>${GM.right}<small>組</small></b></div><div class="stat"><span>最高コンボ</span><b>${GM.maxCombo}</b></div></div>
+      <p>${GM.newBest?`<b class="ok-t">自己ベスト更新！</b>（前は ${GM.prevBest.toLocaleString()}）`:`自己ベスト ${(S.stats.gameBest||0).toLocaleString()}`}・正答率 ${acc}%${GM.stars?`・★${GM.stars}`:""}</p>
+      ${ws.length?`<h2>まちがえた単語</h2><ul class="miss">${ws.map(w=>`<li><b>${esc(w.w)}</b><span>${esc(w.ja)}</span></li>`).join("")}</ul><p class="note">覚えた単語でまちがえたものは、明日の復習に入れました。</p>`:""}
+      </article><div class="row-btns"><button class="btn primary grow" data-act="gm-start">もう一回</button><button class="btn" data-act="gm-quit">ホームへ</button></div>`;}
+  const left=Math.max(0,Math.ceil((GM.end-Date.now())/1000));
+  const cell=(side,id)=>{const w=byId(id);if(!w)return"";const done=GM.done.has(id),on=side==="en"&&GM.pick===id,bad=side==="ja"&&GM.bad===id;
+    return`<button class="gm-c ${side}${done?" done":""}${on?" on":""}${bad?" bad":""}" data-act="gm-${side}" data-id="${id}" ${done?"disabled":""}>${esc(side==="en"?w.w:shortJa(w.ja))}</button>`;};
+  return`<div class="qhead"><button class="ghost" data-act="gm-quit">やめる</button><div class="prog gm-tb"><i id="gm-tbar" style="width:${left/0.6}%"></i></div><span class="count">⏱<b id="gm-time">${left}</b></span></div>
+    <div class="gm-rank" id="gm-rank">${gmRankHTML()}</div>
+    <div class="gm-info"><span>スコア <b>${GM.score.toLocaleString()}</b></span>${GM.combo>1?`<span class="gm-combo pop">${GM.combo} COMBO!</span>`:""}</div>
+    <div class="gm-board"><div class="gm-col">${GM.en.map(id=>cell("en",id)).join("")}</div><div class="gm-col">${GM.ja.map(id=>cell("ja",id)).join("")}</div></div>
+    <p class="note gm-help">${GM.hint&&!GM.pick?"先に左の英語を押してから、右の意味を押してね":"左の英語 → 右の意味の順に押す。まちがえると2秒へる。5組そろうとボーナス！"}</p>`;}
+function gmCardHTML(){const n=S.words.filter(w=>w.ja).length;if(n<5)return"";const g=S.settings.game||{},bk=wordBooks();
+  return`<section class="card gm-card"><div class="hero-row"><div><p class="label">🎮 単語バトル（60秒）</p><p class="note">英語と意味をすばやく合わせて、ライバルに勝とう${S.stats.gameBest?`・自己ベスト ${S.stats.gameBest.toLocaleString()}`:""}${S.stats.gameWins?`・1位 ${S.stats.gameWins}回`:""}</p></div>
+    <button class="btn primary" data-act="gm-start">あそぶ</button></div>
+    ${bk.length>1?`<label class="note gm-bk">出す単語帳 <select data-game="book">${[["all","ぜんぶ"],...bk.map(b=>[b,b])].map(([v,l])=>`<option value="${esc(v)}" ${(g.book||"all")===v?"selected":""}>${esc(l)}</option>`).join("")}</select></label>`:""}</section>`;}
+
 function render(){
   const app=document.getElementById("app");
-  document.getElementById("tabs").hidden=!!(Q||G||L);
+  document.getElementById("tabs").hidden=!!(Q||G||L||GM);
   document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.v===view));
-  setTimeout(fillPages,0);app.innerHTML=Q?renderQuiz():G?renderGram():L?renderLesson():view==="home"?renderHome():view==="add"?renderAdd():view==="list"?renderList():view==="course"?renderCourse():renderSettings();
+  setTimeout(fillPages,0);app.innerHTML=GM?renderGame():Q?renderQuiz():G?renderGram():L?renderLesson():view==="home"?renderHome():view==="add"?renderAdd():view==="list"?renderList():view==="course"?renderCourse():renderSettings();
   app.querySelectorAll("[data-mixed]").forEach(c=>{c.indeterminate=true;});
 }
 
@@ -672,6 +750,7 @@ function renderHome(){
       <button class="btn" data-act="start-new" ${nl?"":"disabled"}>${newTxt}</button></div>
     ${soonRowHTML()}
   </section>
+  ${gmCardHTML()}
   ${flowHomeHTML()}
   ${planHomeHTML()}
   ${gHomeHTML()}
@@ -1888,6 +1967,9 @@ document.addEventListener("click",e=>{
   const b=e.target.closest("[data-act]");if(!b)return;
   const a=b.dataset.act;
   if(a==="tab"){view=b.dataset.v;confirmDel=null;confirmRestore=false;render();window.scrollTo(0,0);return;}
+  if(a==="gm-start")return gmStart();
+  if(a==="gm-en"||a==="gm-ja")return gmTap(a.slice(3),b.dataset.id);
+  if(a==="gm-quit"){if(GM&&!GM.over&&GM.right+GM.miss>0)gmFinish();clearInterval(gmTimer);GM=null;view="home";render();window.scrollTo(0,0);return;}
   if(a==="start-review")return startSession("review");
   if(a==="retry-miss"){const miss=Object.entries(Q.res).filter(([,r])=>r.wrong).map(([id])=>byId(id)).filter(Boolean);if(miss.length)return startSession("retry",null,miss);return;}
   if(a==="start-new")return startSession("new");
@@ -2025,6 +2107,7 @@ document.addEventListener("change",e=>{
   if(["f-min","f-mode","f-book","f-unit"].includes(t.id)){const st=S.settings.flow=Object.assign({min:15,mode:"auto",book:"all",unit:"all"},S.settings.flow||{});
     if(t.id==="f-min")st.min=Number(t.value);if(t.id==="f-mode")st.mode=t.value;if(t.id==="f-book"){st.book=t.value;st.unit="all";}if(t.id==="f-unit")st.unit=t.value;
     save();if(t.id==="f-book")render();return;}
+  if(t.dataset&&t.dataset.game){S.settings.game=Object.assign({},S.settings.game||{},{[t.dataset.game]:t.value});save();return;}
   if(t.dataset&&t.dataset.rev){const k=t.dataset.rev;S.settings.rev=Object.assign(revSet(),{[k]:["n","min"].includes(k)?Number(t.value):t.value});save();render();const d=document.querySelector(".revset");if(d)d.open=true;return;}
   if(t.dataset&&t.dataset.share!==undefined){if(t.checked)shareSel.add(t.dataset.share);else shareSel.delete(t.dataset.share);shareRefresh();return;}
   if(t.dataset&&t.dataset.sharebook!==undefined){document.querySelectorAll("[data-share]").forEach(k=>{if(k.dataset.sbook===t.dataset.sharebook){k.checked=t.checked;if(t.checked)shareSel.add(k.dataset.share);else shareSel.delete(k.dataset.share);}});shareRefresh();return;}
