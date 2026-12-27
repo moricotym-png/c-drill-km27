@@ -325,6 +325,20 @@ textarea{resize:vertical;font-size:14px}
 .peak-badge{border:1px solid var(--line);border-radius:10px;padding:6px 4px;text-align:center;font-size:12px;font-weight:700;color:var(--muted);background:var(--soft)}
 .peak-badge small{display:block;font-weight:500;font-size:10px}
 .peak-badge.on{color:var(--ink);background:#FFF7CC;border-color:var(--gold)}
+
+.cw{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+.cw h3{margin:0 0 8px;font-size:15px}
+.cw-now{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.cw-now div{background:var(--soft);border-radius:10px;padding:8px 10px}
+.cw-now span{display:block;font-size:12px;color:var(--muted);font-weight:700}
+.cw-now b{font-family:var(--f-word);font-size:22px;font-variant-numeric:tabular-nums}
+.cw-now small{display:block;font-size:11px;color:var(--muted)}
+.cw-bars{display:grid;grid-template-columns:repeat(12,1fr);gap:3px;height:120px;align-items:end}
+.cw-col{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%}
+.cw-col i{display:block;width:100%;background:#c9cde8;border-radius:4px 4px 0 0;min-height:2px}
+.cw-col.now i{background:var(--gold)}
+.cw-col em{font-style:normal;font-size:9px;color:var(--muted)}
+.cw-col span{font-size:8.5px;color:var(--muted);margin-top:2px;white-space:nowrap}
 </style>
 
 <div class="app" id="app"></div>
@@ -432,7 +446,7 @@ const SEED=[
 ];
 
 const KEY="c-drill-v1";
-const APP_VER="2026-12-27a";
+const APP_VER="2026-12-27b";
 // ホーム画面に追加（Android Chrome は合図が来たらボタン1つで、iPhone は Safari の共有ボタンから）
 let installPrompt=null;
 const isStandalone=()=>(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true;
@@ -591,6 +605,7 @@ function climbInfo(){
   // 着いた地点と日付は覚えておく（最初に開いたときにもう越えていた地点は日付なし）
   S.climb=S.climb||{reached:{},last:null};
   const t=today();let base=0,changed=false;const first=S.climb.last===null;
+  const mInit=!S.climb.mInit;S.words.forEach(w=>{if(w.stage>=6&&w.mastered===undefined){w.mastered=mInit?"":t;changed=true;}});if(mInit){S.climb.mInit=true;changed=true;}
   PEAKS.forEach((pk,i)=>{pk.pts.forEach((pt,j)=>{const key=i+"-"+j;if(pt[1]>0&&base+pt[1]<=total&&!(key in S.climb.reached)){S.climb.reached[key]=first?"":t;changed=true;}});base+=pk.h;});
   // 今日どれだけ登ったか：日付が変わったら、その朝の高さを覚える
   if(!S.climb.day||S.climb.day.d!==t){S.climb.day={d:t,start:first?total:(S.climb.last??total)};changed=true;}
@@ -616,6 +631,21 @@ function mountainSVG(pk,e){
     ${pk.pts.filter(x=>x[1]>0).map(([n,h])=>{const[x,y]=ptAt(h);return`<circle cx="${x}" cy="${y}" r="3.5" fill="${h<=e?"#FFE14F":"#fff"}" stroke="#22254D" stroke-width="1"/><text x="${x-6}" y="${y+3}" font-size="9" text-anchor="end" fill="#22254D">${n} ${h.toLocaleString()}m</text>`;}).join("")}
     <text x="${cx}" y="${cy-4}" font-size="18" text-anchor="middle">🧗</text><text x="166" y="10" font-size="9" text-anchor="middle">🚩</text></svg>`;
 }
+// 1週間（月曜はじまり）ごとに登った高さ：新しく覚えた語×3m＋定着した語×7m
+function weekOf(d){const[y,m,dd]=d.split("-").map(Number);const x=new Date(y,m-1,dd);return addDays(d,-((x.getDay()+6)%7));}
+function climbWeeksHTML(){
+  const t=today(),w0=weekOf(t),weeks=[...Array(12)].map((_,i)=>addDays(w0,-7*(11-i)));
+  const st={};weeks.forEach(w=>st[w]={l:0,m:0});
+  S.words.forEach(w=>{if(w.learned){const k=weekOf(w.learned);if(st[k])st[k].l++;}if(w.mastered){const k=weekOf(w.mastered);if(st[k])st[k].m++;}});
+  const val=w=>st[w].l*CL_LEARN+st[w].m*CL_MASTER;
+  const max=Math.max(1,...weeks.map(val)),cur=st[w0],last=st[addDays(w0,-7)];
+  const best=weeks.reduce((a,w)=>val(w)>val(a)?w:a,weeks[0]);
+  const md=d=>`${Number(d.slice(5,7))}/${Number(d.slice(8))}`;
+  return`<div class="cw"><h3>1週間ごとに登った高さ</h3>
+    <div class="cw-now"><div><span>今週</span><b>+${val(w0).toLocaleString()}m</b><small>新しく${cur.l}語・定着${cur.m}語</small></div><div><span>先週</span><b>+${val(addDays(w0,-7)).toLocaleString()}m</b><small>新しく${last.l}語・定着${last.m}語</small></div></div>
+    <div class="cw-bars">${weeks.map(w=>`<div class="cw-col${w===w0?" now":""}"><em>${val(w)?val(w):""}</em><i style="height:${Math.round(val(w)/max*100)}%"></i><span>${md(w)}</span></div>`).join("")}</div>
+    <p class="note">${val(best)?`いちばん登った週：${md(best)}の週 +${val(best).toLocaleString()}m（12週の合計 +${weeks.reduce((a,w)=>a+val(w),0).toLocaleString()}m）`:"週ごとの記録は、ここから貯まっていきます"}</p></div>`;
+}
 function climbHTML(){
   const c=climbInfo(),{i,e,done}=c.at,pk=PEAKS[i],t=today(),y=addDays(t,-1);
   const nextPt=pk.pts.find(x=>x[1]>e),left=nextPt?nextPt[1]-e:0,daysLeft=c.pace>0?Math.ceil(left/c.pace):null;
@@ -628,7 +658,7 @@ function climbHTML(){
     <p class="note">${done?`エベレストの上をさらに ${Math.floor(c.at.extra).toLocaleString()}m 積み重ねています。`:`次は「${nextPt[0]}」まであと${Math.ceil(left)}m${daysLeft?`（今のペースで約${daysLeft}日）`:""}`}</p>
     <p class="note">学んだ単語 ${c.learned}語 ・ 定着 ${c.mastered}語 ・ 今日 +${c.todayM}m${c.pace>0?` ・ 最近の1日平均 ${Math.round(c.pace)}m`:""}</p>
     <p class="note">新しく覚えた単語1語で${CL_LEARN}m、しっかり定着（★6段階目）した単語はさらに${CL_MASTER}m（合計${CL_LEARN+CL_MASTER}m）登ります。</p>
-    <div class="peak-row">${badges}</div></section>`;
+    <div class="peak-row">${badges}</div>${climbWeeksHTML()}</section>`;
 }
 
 function rankHTML(){
