@@ -339,6 +339,12 @@ textarea{resize:vertical;font-size:14px}
 .cw-col.now i{background:var(--gold)}
 .cw-col em{font-style:normal;font-size:9px;color:var(--muted)}
 .cw-col span{font-size:8.5px;color:var(--muted);margin-top:2px;white-space:nowrap}
+
+.rk{display:flex;gap:4px;flex-basis:100%;margin:2px 0 2px}
+.rk-b{font:inherit;font-size:11.5px;font-weight:700;border:1.5px solid var(--line);background:var(--soft);color:var(--muted);border-radius:999px;padding:3px 9px}
+.rk-b.on.v2{background:#2E9E6A;border-color:#2E9E6A;color:#fff}
+.rk-b.on.v1{background:#E9A23B;border-color:#E9A23B;color:#fff}
+.rk-b.on.v0{background:#D9534F;border-color:#D9534F;color:#fff}
 </style>
 
 <div class="app" id="app"></div>
@@ -446,7 +452,7 @@ const SEED=[
 ];
 
 const KEY="c-drill-v1";
-const APP_VER="2026-12-27b";
+const APP_VER="2026-12-27c";
 // ホーム画面に追加（Android Chrome は合図が来たらボタン1つで、iPhone は Safari の共有ボタンから）
 let installPrompt=null;
 const isStandalone=()=>(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true;
@@ -601,7 +607,8 @@ function climbAt(total){let rest=total;for(let i=0;i<PEAKS.length;i++){if(rest<P
 const CL_LEARN=3,CL_MASTER=7;
 function climbInfo(){
   const learned=S.words.filter(w=>w.stage>0).length,mastered=S.words.filter(w=>w.stage>=6).length;
-  const total=learned*CL_LEARN+mastered*CL_MASTER;
+  const rels=Object.values(S.relKnow||{}),relM=rels.reduce((a,r)=>a+RK_M[r.v],0);
+  const total=learned*CL_LEARN+mastered*CL_MASTER+relM;
   // 着いた地点と日付は覚えておく（最初に開いたときにもう越えていた地点は日付なし）
   S.climb=S.climb||{reached:{},last:null};
   const t=today();let base=0,changed=false;const first=S.climb.last===null;
@@ -615,7 +622,7 @@ function climbInfo(){
   S.climb.hist=S.climb.hist||{};if(S.climb.hist[t]!==total){S.climb.hist[t]=total;const ks=Object.keys(S.climb.hist).sort();while(ks.length>30)delete S.climb.hist[ks.shift()];save();}
   const ks=Object.keys(S.climb.hist).sort(),old=ks.find(k=>k>=addDays(t,-14))||t,span=Math.max(1,(new Date(t)-new Date(old))/864e5);
   const pace=ks.length>1?(total-S.climb.hist[old])/span:0;
-  return{total,learned,mastered,todayM:total-S.climb.day.start,pace,reached:S.climb.reached,at:climbAt(total)};
+  return{total,learned,mastered,rels:rels.length,relKnown:rels.filter(r=>r.v===2).length,todayM:total-S.climb.day.start,pace,reached:S.climb.reached,at:climbAt(total)};
 }
 function mountainSVG(pk,e){
   const ridge=[[8,196],[40,172],[62,158],[80,128],[96,118],[118,84],[132,70],[150,40],[166,14]];
@@ -635,14 +642,15 @@ function mountainSVG(pk,e){
 function weekOf(d){const[y,m,dd]=d.split("-").map(Number);const x=new Date(y,m-1,dd);return addDays(d,-((x.getDay()+6)%7));}
 function climbWeeksHTML(){
   const t=today(),w0=weekOf(t),weeks=[...Array(12)].map((_,i)=>addDays(w0,-7*(11-i)));
-  const st={};weeks.forEach(w=>st[w]={l:0,m:0});
+  const st={};weeks.forEach(w=>st[w]={l:0,m:0,r:0,rm:0});
   S.words.forEach(w=>{if(w.learned){const k=weekOf(w.learned);if(st[k])st[k].l++;}if(w.mastered){const k=weekOf(w.mastered);if(st[k])st[k].m++;}});
-  const val=w=>st[w].l*CL_LEARN+st[w].m*CL_MASTER;
+  Object.values(S.relKnow||{}).forEach(r=>{const k=weekOf(r.d);if(st[k]){st[k].r++;st[k].rm+=RK_M[r.v];}});
+  const val=w=>st[w].l*CL_LEARN+st[w].m*CL_MASTER+st[w].rm;
   const max=Math.max(1,...weeks.map(val)),cur=st[w0],last=st[addDays(w0,-7)];
   const best=weeks.reduce((a,w)=>val(w)>val(a)?w:a,weeks[0]);
   const md=d=>`${Number(d.slice(5,7))}/${Number(d.slice(8))}`;
   return`<div class="cw"><h3>1週間ごとに登った高さ</h3>
-    <div class="cw-now"><div><span>今週</span><b>+${val(w0).toLocaleString()}m</b><small>新しく${cur.l}語・定着${cur.m}語</small></div><div><span>先週</span><b>+${val(addDays(w0,-7)).toLocaleString()}m</b><small>新しく${last.l}語・定着${last.m}語</small></div></div>
+    <div class="cw-now"><div><span>今週</span><b>+${val(w0).toLocaleString()}m</b><small>新しく${cur.l}語・定着${cur.m}語・関連${cur.r}語</small></div><div><span>先週</span><b>+${val(addDays(w0,-7)).toLocaleString()}m</b><small>新しく${last.l}語・定着${last.m}語・関連${last.r}語</small></div></div>
     <div class="cw-bars">${weeks.map(w=>`<div class="cw-col${w===w0?" now":""}"><em>${val(w)?val(w):""}</em><i style="height:${Math.round(val(w)/max*100)}%"></i><span>${md(w)}</span></div>`).join("")}</div>
     <p class="note">${val(best)?`いちばん登った週：${md(best)}の週 +${val(best).toLocaleString()}m（12週の合計 +${weeks.reduce((a,w)=>a+val(w),0).toLocaleString()}m）`:"週ごとの記録は、ここから貯まっていきます"}</p></div>`;
 }
@@ -656,8 +664,8 @@ function climbHTML(){
     ${mountainSVG(pk,e)}
     <p class="climb-h"><b>${Math.floor(e).toLocaleString()}m</b> <span class="note">/ ${pk.h.toLocaleString()}m</span></p>
     <p class="note">${done?`エベレストの上をさらに ${Math.floor(c.at.extra).toLocaleString()}m 積み重ねています。`:`次は「${nextPt[0]}」まであと${Math.ceil(left)}m${daysLeft?`（今のペースで約${daysLeft}日）`:""}`}</p>
-    <p class="note">学んだ単語 ${c.learned}語 ・ 定着 ${c.mastered}語 ・ 今日 +${c.todayM}m${c.pace>0?` ・ 最近の1日平均 ${Math.round(c.pace)}m`:""}</p>
-    <p class="note">新しく覚えた単語1語で${CL_LEARN}m、しっかり定着（★6段階目）した単語はさらに${CL_MASTER}m（合計${CL_LEARN+CL_MASTER}m）登ります。</p>
+    <p class="note">学んだ単語 ${c.learned}語 ・ 定着 ${c.mastered}語 ・ 関連語チェック ${c.rels}語（知ってる${c.relKnown}） ・ 今日 +${c.todayM}m${c.pace>0?` ・ 最近の1日平均 ${Math.round(c.pace)}m`:""}</p>
+    <p class="note">新しく覚えた単語1語で${CL_LEARN}m、しっかり定着（★6段階目）した単語はさらに${CL_MASTER}m（合計${CL_LEARN+CL_MASTER}m）登ります。関連語（似た意味・類義語・反対語）は「知ってる」で2m、「うろ覚え」「知らない」で1m登ります。</p>
     <div class="peak-row">${badges}</div>${climbWeeksHTML()}</section>`;
 }
 
@@ -1296,8 +1304,13 @@ function relatedOf(w,n=4){
 }
 // 類義語・似た意味の単語にも、発音記号と音声ボタンを付ける
 function sayBtn(t){return`<button class="say mini" data-act="say" data-t="${esc(t)}" aria-label="${esc(t)}を発音">${SPK}</button>`;}
+// 関連語の「知ってる(2)／うろ覚え(1)／知らない(0)」。S.relKnow[小文字の語]={v,d:最初に付けた日,u:最後に付けた日}
+const RK=[[2,"知ってる"],[1,"うろ覚え"],[0,"知らない"]];
+const RK_M={2:2,1:1,0:1}; // 山登り：知ってる2m、うろ覚え・知らない1m（チェックした分だけ）
+const rkOf=w=>(S.relKnow||{})[String(w).trim().toLowerCase()];
+function rkHTML(word){const r=rkOf(word);return`<span class="rk">${RK.map(([v,l])=>`<button class="rk-b${r&&r.v===v?" on v"+v:""}" data-act="relk" data-t="${esc(word)}" data-v="${v}">${l}</button>`).join("")}</span>`;}
 function wordChip(word,ja,ipa){const ip=ipa!=null?ipa:ipaOf({w:word});
-  return`<span class="relw"><b>${esc(word)}</b>${ip?`<span class="relipa">/${esc(ip)}/</span>`:""}${sayBtn(word)}${ja?`<span class="relja">${esc(String(ja).slice(0,24))}</span>`:""}</span>`;}
+  return`<span class="relw"><b>${esc(word)}</b>${ip?`<span class="relipa">/${esc(ip)}/</span>`:""}${sayBtn(word)}${ja?`<span class="relja">${esc(String(ja).slice(0,24))}</span>`:""}${rkHTML(word)}</span>`;}
 const splitWords=t=>String(t||"").split(/[,，;；、\/]/).map(x=>x.trim()).filter(x=>/[A-Za-z]/.test(x));
 function extraHTML(w){ // 例文の訳・類義語・反対語
   const list=t=>{const ws=splitWords(t);return ws.length?ws.map(x=>{const hit=S.words.find(y=>norm(y.w)===norm(x));return wordChip(x,hit?hit.ja:"",hit?ipaOf(hit):null);}).join(""):esc(t);};
@@ -2095,6 +2108,10 @@ document.addEventListener("click",e=>{
   if(a==="start-soon")return startSession("soon");
   if(a==="free")return startSession("free",b.dataset.set);
   if(a==="say")return speak(b.dataset.t);
+  if(a==="relk"){const k=b.dataset.t.trim().toLowerCase(),v=Number(b.dataset.v),t=today();S.relKnow=S.relKnow||{};const r=S.relKnow[k];
+    if(r&&r.v===v)delete S.relKnow[k];else S.relKnow[k]={v,d:r&&r.d?r.d:t,u:t};save();
+    b.parentNode.querySelectorAll(".rk-b").forEach(x=>{const on=S.relKnow[k]&&S.relKnow[k].v===Number(x.dataset.v);x.className="rk-b"+(on?" on v"+x.dataset.v:"");});
+    if(S.relKnow[k]&&!r)toast(`+${RK_M[v]}m 登りました`);return;}
   if(a==="pick"){if(Q.answered)return;Q.pick=b.dataset.id;return settle(Q.pick===Q.cur.w.id);}
   if(a==="check"){const v=document.getElementById("spell").value;Q.typed=v;return settle(norm(v)===norm(Q.cur.w.w));}
   if(a==="next")return next();
