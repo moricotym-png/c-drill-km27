@@ -458,7 +458,7 @@ const SEED=[
 ];
 
 const KEY="c-drill-v1";
-const APP_VER="2026-12-27e";
+const APP_VER="2026-12-27f";
 // ホーム画面に追加（Android Chrome は合図が来たらボタン1つで、iPhone は Safari の共有ボタンから）
 let installPrompt=null;
 const isStandalone=()=>(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true;
@@ -671,7 +671,7 @@ function climbHTML(){
     <p class="climb-h"><b>${Math.floor(e).toLocaleString()}m</b> <span class="note">/ ${pk.h.toLocaleString()}m</span></p>
     <p class="note">${done?`エベレストの上をさらに ${Math.floor(c.at.extra).toLocaleString()}m 積み重ねています。`:`次は「${nextPt[0]}」まであと${Math.ceil(left)}m${daysLeft?`（今のペースで約${daysLeft}日）`:""}`}</p>
     <p class="note">学んだ単語 ${c.learned}語 ・ 定着 ${c.mastered}語 ・ 関連語チェック ${c.rels}語（知ってる${c.relKnown}） ・ 今日 +${c.todayM}m${c.pace>0?` ・ 最近の1日平均 ${Math.round(c.pace)}m`:""}</p>
-    <p class="note">新しく覚えた単語1語で${CL_LEARN}m、しっかり定着（★6段階目）した単語はさらに${CL_MASTER}m（合計${CL_LEARN+CL_MASTER}m）登ります。関連語（似た意味・類義語・反対語）は「知ってる」で2m、「知らない」で1m登ります（「うろ覚え」は数えません）。</p>
+    <p class="note">新しく覚えた単語1語で${CL_LEARN}m、しっかり定着（★6段階目）した単語はさらに${CL_MASTER}m（合計${CL_LEARN+CL_MASTER}m）登ります。関連語（似た意味・類義語・反対語）は「知ってる」にした単語だけ2m登ります。</p>
     <div class="peak-row">${badges}</div>${climbWeeksHTML()}</section>`;
 }
 
@@ -1313,7 +1313,7 @@ function relatedOf(w,n=4){
 function sayBtn(t){return`<button class="say mini" data-act="say" data-t="${esc(t)}" aria-label="${esc(t)}を発音">${SPK}</button>`;}
 // 関連語の「知ってる(2)／うろ覚え(1)／知らない(0)」。S.relKnow[小文字の語]={v,d:最初に付けた日,u:最後に付けた日}
 const RK=[[2,"知ってる"],[1,"うろ覚え"],[0,"知らない"]];
-const RK_M={2:2,1:0,0:1}; // 山登り：知ってる2m、知らない1m、うろ覚えは数えない
+const RK_M={2:2,1:0,0:0}; // 山登り：知ってるだけ2m（うろ覚え・知らないは数えない）
 const rkOf=w=>(S.relKnow||{})[String(w).trim().toLowerCase()];
 let chipSrc="",chipKind="";
 function rkHTML(word,ja){const r=rkOf(word);return`<span class="rk">${RK.map(([v,l])=>`<button class="rk-b${r&&r.v===v?" on v"+v:""}" data-act="relk" data-t="${esc(word)}" data-v="${v}" data-src="${esc(chipSrc)}" data-kind="${esc(chipKind)}" data-ja="${esc(String(ja||"").slice(0,40))}">${l}</button>`).join("")}</span>`;}
