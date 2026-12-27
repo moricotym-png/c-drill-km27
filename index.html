@@ -458,7 +458,7 @@ const SEED=[
 ];
 
 const KEY="c-drill-v1";
-const APP_VER="2026-12-27f";
+const APP_VER="2026-12-27g";
 // ホーム画面に追加（Android Chrome は合図が来たらボタン1つで、iPhone は Safari の共有ボタンから）
 let installPrompt=null;
 const isStandalone=()=>(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true;
@@ -611,24 +611,29 @@ const PEAKS=[
   {name:"エベレスト",area:"世界一",h:8849,pts:[["ベースキャンプ",5364],["キャンプ2",6400],["サウスコル",7900],["山頂",8849]]}];
 function climbAt(total){let rest=total;for(let i=0;i<PEAKS.length;i++){if(rest<PEAKS[i].h)return{i,e:rest,done:false};rest-=PEAKS[i].h;}return{i:PEAKS.length-1,e:PEAKS[PEAKS.length-1].h,done:true,extra:rest};}
 const CL_LEARN=3,CL_MASTER=7;
+// 日ごとに登った高さ（記録から毎回計算）：覚えた日×3m＋定着した日×7m＋関連語を「知ってる」にした日×2m
+function climbGains(){
+  const g={},add=(d,n)=>{if(d&&n)g[d]=(g[d]||0)+n;};
+  S.words.forEach(w=>{if(w.stage>0)add(w.learned,CL_LEARN);if(w.stage>=6)add(w.mastered,CL_MASTER);});
+  Object.values(S.relKnow||{}).forEach(r=>{if(RK_M[r.v])add(r.v===2?(r.u||r.d):r.d,RK_M[r.v]);});
+  return g;
+}
 function climbInfo(){
+  const t=today();S.climb=S.climb||{reached:{},last:null};
+  // 定着した日が分からない語は、次の復習日（定着すると90日後）から逆算する（1回だけ）
+  if(!S.climb.mFix){S.words.forEach(w=>{if(w.stage>=6&&!w.mastered&&w.due){const d=addDays(w.due,-90);w.mastered=d<=t?d:t;}});S.climb.mFix=true;save();}
+  let ch=false;S.words.forEach(w=>{if(w.stage>=6&&!w.mastered){w.mastered=t;ch=true;}});if(ch)save();
   const learned=S.words.filter(w=>w.stage>0).length,mastered=S.words.filter(w=>w.stage>=6).length;
   const rels=Object.values(S.relKnow||{}),relM=rels.reduce((a,r)=>a+RK_M[r.v],0);
   const total=learned*CL_LEARN+mastered*CL_MASTER+relM;
-  // 着いた地点と日付は覚えておく（最初に開いたときにもう越えていた地点は日付なし）
-  S.climb=S.climb||{reached:{},last:null};
-  const t=today();let base=0,changed=false;const first=S.climb.last===null;
-  const mInit=!S.climb.mInit;S.words.forEach(w=>{if(w.stage>=6&&w.mastered===undefined){w.mastered=mInit?"":t;changed=true;}});if(mInit){S.climb.mInit=true;changed=true;}
-  PEAKS.forEach((pk,i)=>{pk.pts.forEach((pt,j)=>{const key=i+"-"+j;if(pt[1]>0&&base+pt[1]<=total&&!(key in S.climb.reached)){S.climb.reached[key]=first?"":t;changed=true;}});base+=pk.h;});
-  // 今日どれだけ登ったか：日付が変わったら、その朝の高さを覚える
-  if(!S.climb.day||S.climb.day.d!==t){S.climb.day={d:t,start:first?total:(S.climb.last??total)};changed=true;}
-  if(S.climb.last!==total){S.climb.last=total;changed=true;}
-  if(changed)save();
-  // ペース：最近の正解数から、1日にどれくらい増えているかの目安（直近14日で増えた高さ）
-  S.climb.hist=S.climb.hist||{};if(S.climb.hist[t]!==total){S.climb.hist[t]=total;const ks=Object.keys(S.climb.hist).sort();while(ks.length>30)delete S.climb.hist[ks.shift()];save();}
-  const ks=Object.keys(S.climb.hist).sort(),old=ks.find(k=>k>=addDays(t,-14))||t,span=Math.max(1,(new Date(t)-new Date(old))/864e5);
-  const pace=ks.length>1?(total-S.climb.hist[old])/span:0;
-  return{total,learned,mastered,rels:rels.length,relKnown:rels.filter(r=>r.v===2).length,todayM:total-S.climb.day.start,pace,reached:S.climb.reached,at:climbAt(total)};
+  const g=climbGains(),ds=Object.keys(g).sort();
+  // 日付のない分（昔の分）は最初から登っていたことにして、地点に着いた日を記録から出す
+  let cum=Math.max(0,total-ds.reduce((a,d)=>a+g[d],0));
+  const marks=[];let base=0;PEAKS.forEach((pk,i)=>{pk.pts.forEach((pt,j)=>pt[1]>0&&marks.push([i+"-"+j,base+pt[1]]));base+=pk.h;});
+  const reached={};let k=0;while(k<marks.length&&marks[k][1]<=cum){reached[marks[k][0]]="";k++;}
+  ds.forEach(d=>{cum+=g[d];while(k<marks.length&&marks[k][1]<=cum){reached[marks[k][0]]=d;k++;}});
+  let sum=0;for(let i=0;i<14;i++)sum+=g[addDays(t,-i)]||0;
+  return{total,learned,mastered,rels:rels.length,relKnown:rels.filter(r=>r.v===2).length,todayM:g[t]||0,pace:sum/14,reached,at:climbAt(total)};
 }
 function mountainSVG(pk,e){
   const ridge=[[8,196],[40,172],[62,158],[80,128],[96,118],[118,84],[132,70],[150,40],[166,14]];
@@ -649,8 +654,8 @@ function weekOf(d){const[y,m,dd]=d.split("-").map(Number);const x=new Date(y,m-1
 function climbWeeksHTML(){
   const t=today(),w0=weekOf(t),weeks=[...Array(12)].map((_,i)=>addDays(w0,-7*(11-i)));
   const st={};weeks.forEach(w=>st[w]={l:0,m:0,r:0,rm:0});
-  S.words.forEach(w=>{if(w.learned){const k=weekOf(w.learned);if(st[k])st[k].l++;}if(w.mastered){const k=weekOf(w.mastered);if(st[k])st[k].m++;}});
-  Object.values(S.relKnow||{}).forEach(r=>{const k=weekOf(r.d);if(st[k]&&RK_M[r.v]){st[k].r++;st[k].rm+=RK_M[r.v];}});
+  S.words.forEach(w=>{if(w.stage>0&&w.learned){const k=weekOf(w.learned);if(st[k])st[k].l++;}if(w.stage>=6&&w.mastered){const k=weekOf(w.mastered);if(st[k])st[k].m++;}});
+  Object.values(S.relKnow||{}).forEach(r=>{if(!RK_M[r.v])return;const k=weekOf(r.v===2?(r.u||r.d):r.d);if(st[k]){st[k].r++;st[k].rm+=RK_M[r.v];}});
   const val=w=>st[w].l*CL_LEARN+st[w].m*CL_MASTER+st[w].rm;
   const max=Math.max(1,...weeks.map(val)),cur=st[w0],last=st[addDays(w0,-7)];
   const best=weeks.reduce((a,w)=>val(w)>val(a)?w:a,weeks[0]);
