@@ -345,6 +345,12 @@ textarea{resize:vertical;font-size:14px}
 .rk-b.on.v2{background:#2E9E6A;border-color:#2E9E6A;color:#fff}
 .rk-b.on.v1{background:#E9A23B;border-color:#E9A23B;color:#fff}
 .rk-b.on.v0{background:#D9534F;border-color:#D9534F;color:#fff}
+
+.rrow{padding:10px 12px}
+.rrow-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.rrow-ja{margin:2px 0 0;font-size:14px}
+.rrow .meta{margin:4px 0 2px}
+.rk-filter{margin-bottom:8px}
 </style>
 
 <div class="app" id="app"></div>
@@ -452,7 +458,7 @@ const SEED=[
 ];
 
 const KEY="c-drill-v1";
-const APP_VER="2026-12-27c";
+const APP_VER="2026-12-27d";
 // ホーム画面に追加（Android Chrome は合図が来たらボタン1つで、iPhone は Safari の共有ボタンから）
 let installPrompt=null;
 const isStandalone=()=>(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true;
@@ -770,6 +776,7 @@ const ipaHTML=w=>{const p=ipaOf(w);return p?`<p class="ipa">/${esc(p)}/</p>`:"";
 function hlEx(w){const c=cloze(w);return c?esc(c.before)+"<mark>"+esc(c.hit)+"</mark>"+esc(c.after):esc(w.ex);}
 
 /* ---------- views ---------- */
+let listMode="words",relLv="all";
 let view="home",Q=null,draft="",preview=null,listQ="",listSet="",openId=null,confirmDel=null,backup="",confirmRestore=false,toastT=null;
 
 /* 読みこみ中の表示（ファイルの読みこみ・追加のあいだ、画面の真ん中に進み具合を出す） */
@@ -1180,7 +1187,7 @@ function renderLesson(){
   <div class="row-btns">${L.i?`<button class="btn" data-act="l-prev">前へ</button>`:""}<button class="btn primary grow" data-act="l-next">${last?"読んだ・おわる":"読んだ・次へ"}</button></div>
   <div id="pop" class="kwpop" hidden></div>`;
 }
-function kwPop(id,btn){const w=byId(id),p=document.getElementById("pop");if(!w||!p)return;const rs=relatedOf(w,4);
+function kwPop(id,btn){const w=byId(id),p=document.getElementById("pop");if(!w||!p)return;const rs=relatedOf(w,4);chipSrc=w.w;chipKind="似た意味";
   p.innerHTML=`<p class="fb-word">${esc(w.w)}<span>${esc(w.ja)}</span></p>${ipaHTML(w)}${w.ex?`<p class="ex">${hlEx(w)}</p>`:""}
     ${rs.length?`<div class="rel"><span class="tag">似た意味</span>${rs.map(x=>wordChip(x.w,x.ja,ipaOf(x))).join("")}</div>`:""}
     <p class="note">${esc(w.set)}</p><div class="row-btns"><button class="say" data-act="say" data-t="${esc(w.w)}">${SPK}発音</button><button class="btn" data-act="pop-close">とじる</button></div>`;
@@ -1308,14 +1315,18 @@ function sayBtn(t){return`<button class="say mini" data-act="say" data-t="${esc(
 const RK=[[2,"知ってる"],[1,"うろ覚え"],[0,"知らない"]];
 const RK_M={2:2,1:1,0:1}; // 山登り：知ってる2m、うろ覚え・知らない1m（チェックした分だけ）
 const rkOf=w=>(S.relKnow||{})[String(w).trim().toLowerCase()];
-function rkHTML(word){const r=rkOf(word);return`<span class="rk">${RK.map(([v,l])=>`<button class="rk-b${r&&r.v===v?" on v"+v:""}" data-act="relk" data-t="${esc(word)}" data-v="${v}">${l}</button>`).join("")}</span>`;}
+let chipSrc="",chipKind="";
+function rkHTML(word,ja){const r=rkOf(word);return`<span class="rk">${RK.map(([v,l])=>`<button class="rk-b${r&&r.v===v?" on v"+v:""}" data-act="relk" data-t="${esc(word)}" data-v="${v}" data-src="${esc(chipSrc)}" data-kind="${esc(chipKind)}" data-ja="${esc(String(ja||"").slice(0,40))}">${l}</button>`).join("")}</span>`;}
 function wordChip(word,ja,ipa){const ip=ipa!=null?ipa:ipaOf({w:word});
-  return`<span class="relw"><b>${esc(word)}</b>${ip?`<span class="relipa">/${esc(ip)}/</span>`:""}${sayBtn(word)}${ja?`<span class="relja">${esc(String(ja).slice(0,24))}</span>`:""}${rkHTML(word)}</span>`;}
+  return`<span class="relw"><b>${esc(word)}</b>${ip?`<span class="relipa">/${esc(ip)}/</span>`:""}${sayBtn(word)}${ja?`<span class="relja">${esc(String(ja).slice(0,24))}</span>`:""}${rkHTML(word,ja)}</span>`;}
 const splitWords=t=>String(t||"").split(/[,，;；、\/]/).map(x=>x.trim()).filter(x=>/[A-Za-z]/.test(x));
 function extraHTML(w){ // 例文の訳・類義語・反対語
   const list=t=>{const ws=splitWords(t);return ws.length?ws.map(x=>{const hit=S.words.find(y=>norm(y.w)===norm(x));return wordChip(x,hit?hit.ja:"",hit?ipaOf(hit):null);}).join(""):esc(t);};
-  return `${w.exJa?`<p class="exja">${esc(w.exJa)}</p>`:""}${w.syn?`<div class="synant"><span class="tag">≒ 類義語</span>${list(w.syn)}</div>`:""}${w.ant?`<div class="synant"><span class="tag">⇔ 反対語</span>${list(w.ant)}</div>`:""}`;}
-function relHTML(w){const rs=relatedOf(w);if(!rs.length)return"";
+  chipSrc=w.w;
+  const syn=w.syn?(chipKind="類義語",`<div class="synant"><span class="tag">≒ 類義語</span>${list(w.syn)}</div>`):"";
+  const ant=w.ant?(chipKind="反対語",`<div class="synant"><span class="tag">⇔ 反対語</span>${list(w.ant)}</div>`):"";
+  return `${w.exJa?`<p class="exja">${esc(w.exJa)}</p>`:""}${syn}${ant}`;}
+function relHTML(w){const rs=relatedOf(w);if(!rs.length)return"";chipSrc=w.w;chipKind="似た意味";
   return`<div class="rel"><span class="tag">似た意味</span>${rs.map(x=>wordChip(x.w,x.ja,ipaOf(x))).join("")}</div>`;}
 
 function distract(w,key,n=3){
@@ -2037,7 +2048,18 @@ function aiCardHTML(){
 }
 
 /* ---------- list ---------- */
+function relRowsHTML(){
+  const q=norm(listQ),all=Object.entries(S.relKnow||{}).map(([k,r])=>({k,...r}));
+  const ws=all.filter(r=>(relLv==="all"||r.v===Number(relLv))&&(!q||norm(r.w||r.k).includes(q)||String(r.ja||"").includes(listQ.trim())||norm(r.src||"").includes(q)))
+    .sort((a,b)=>(a.v-b.v)||((b.u||"")>(a.u||"")?1:-1));
+  if(!ws.length)return`<p class="empty">${all.length?"見つかりません":"まだありません。答えに出てくる類義語・反対語・似た意味の単語で「知ってる／うろ覚え／知らない」を押すと、ここに貯まります。"}</p>`;
+  return ws.map(r=>{const word=r.w||r.k,hit=S.words.find(y=>norm(y.w)===norm(word)),ja=r.ja||(hit?hit.ja:"");chipSrc=r.src||"";chipKind=r.kind||"";
+    return`<div class="wrow rrow"><div class="rrow-top"><span class="ww">${esc(word)}</span>${ipaOf({w:word})?`<span class="relipa">/${esc(ipaOf({w:word}))}/</span>`:""}${sayBtn(word)}</div>
+      ${ja?`<p class="rrow-ja">${esc(ja)}</p>`:""}
+      <p class="meta">${r.src?`← ${esc(r.src)} の${esc(r.kind||"関連語")}・`:""}${md(r.d)}にチェック${r.u&&r.u!==r.d?`・${md(r.u)}に更新`:""}</p>${rkHTML(word,ja)}</div>`;}).join("");
+}
 function rowsHTML(){
+  if(listMode==="rel")return relRowsHTML();
   const q=norm(listQ);
   const ws=S.words.filter(w=>(!listSet||w.set===listSet)&&(!q||norm(w.w).includes(q)||w.ja.includes(listQ.trim())));
   if(!ws.length)return`<p class="empty">見つかりません</p>`;
@@ -2051,9 +2073,12 @@ function rowsHTML(){
   }).join("");
 }
 function renderList(){
-  return `<header class="top"><div><p class="eyebrow">全 ${S.words.length} 語</p><h1>単語一覧</h1></div></header>
+  const rels=Object.values(S.relKnow||{}),cnt=v=>rels.filter(r=>r.v===v).length;
+  return `<header class="top"><div><p class="eyebrow">${listMode==="rel"?`関連語 ${rels.length} 語`:`全 ${S.words.length} 語`}</p><h1>${listMode==="rel"?"関連語のチェック":"単語一覧"}</h1></div></header>
+  <div class="seg" style="margin-bottom:8px"><button data-act="lmode" data-m="words" class="${listMode==="words"?"on":""}">単語</button><button data-act="lmode" data-m="rel" class="${listMode==="rel"?"on":""}">関連語チェック（${rels.length}）</button></div>
+  ${listMode==="rel"?`<div class="seg rk-filter">${[["all",`すべて ${rels.length}`],["0",`知らない ${cnt(0)}`],["1",`うろ覚え ${cnt(1)}`],["2",`知ってる ${cnt(2)}`]].map(([v,l])=>`<button data-act="rellv" data-v="${v}" class="${relLv===v?"on":""}">${l}</button>`).join("")}</div>`:""}
   <div class="filters"><input type="search" id="q" placeholder="英語・日本語で検索" value="${esc(listQ)}" aria-label="検索">
-    <select id="fset" aria-label="セット"><option value="">すべて</option>${sets().map(([n])=>`<option value="${esc(n)}" ${n===listSet?"selected":""}>${esc(n)}</option>`).join("")}</select></div>
+    ${listMode==="rel"?"":`<select id="fset" aria-label="セット"><option value="">すべて</option>${sets().map(([n])=>`<option value="${esc(n)}" ${n===listSet?"selected":""}>${esc(n)}</option>`).join("")}</select>`}</div>
   <div id="rows">${rowsHTML()}</div>`;
 }
 
@@ -2109,7 +2134,8 @@ document.addEventListener("click",e=>{
   if(a==="free")return startSession("free",b.dataset.set);
   if(a==="say")return speak(b.dataset.t);
   if(a==="relk"){const k=b.dataset.t.trim().toLowerCase(),v=Number(b.dataset.v),t=today();S.relKnow=S.relKnow||{};const r=S.relKnow[k];
-    if(r&&r.v===v)delete S.relKnow[k];else S.relKnow[k]={v,d:r&&r.d?r.d:t,u:t};save();
+    if(r&&r.v===v)delete S.relKnow[k];else S.relKnow[k]={v,d:r&&r.d?r.d:t,u:t,w:b.dataset.t.trim(),src:b.dataset.src||(r&&r.src)||"",kind:b.dataset.kind||(r&&r.kind)||"",ja:b.dataset.ja||(r&&r.ja)||""};save();
+    if(view==="list"&&listMode==="rel"&&!b.closest(".wdet")){document.getElementById("rows").innerHTML=rowsHTML();return;}
     b.parentNode.querySelectorAll(".rk-b").forEach(x=>{const on=S.relKnow[k]&&S.relKnow[k].v===Number(x.dataset.v);x.className="rk-b"+(on?" on v"+x.dataset.v:"");});
     if(S.relKnow[k]&&!r)toast(`+${RK_M[v]}m 登りました`);return;}
   if(a==="pick"){if(Q.answered)return;Q.pick=b.dataset.id;return settle(Q.pick===Q.cur.w.id);}
@@ -2219,6 +2245,8 @@ document.addEventListener("click",e=>{
     if(!w||!ja){toast("英単語と意味を入れてください");return;}
     const isNew=upsert(set,w,ja,ex);save();render();toast(isNew?`${w} を追加しました`:`${w} を更新しました`);return;
   }
+  if(a==="lmode"){listMode=b.dataset.m;openId=null;render();return;}
+  if(a==="rellv"){relLv=b.dataset.v;render();return;}
   if(a==="toggle"){openId=openId===b.dataset.id?null:b.dataset.id;confirmDel=null;document.getElementById("rows").innerHTML=rowsHTML();return;}
   if(a==="del"){const id=b.dataset.id;if(confirmDel!==id){confirmDel=id;document.getElementById("rows").innerHTML=rowsHTML();return;}
     const w=byId(id);S.words=S.words.filter(x=>x.id!==id);confirmDel=null;openId=null;save();render();toast(`${w?w.w:""} を削除しました`);return;}
