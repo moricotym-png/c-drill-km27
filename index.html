@@ -316,6 +316,15 @@ textarea{resize:vertical;font-size:14px}
 .pop{animation:pop .55s cubic-bezier(.2,1.5,.4,1) both}
 @keyframes pop{from{transform:scale(.6);opacity:.3}to{transform:none;opacity:1}}
 @media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
+
+/* ---------- 山登り ---------- */
+.climb .mt-svg{width:100%;height:auto;aspect-ratio:308/206;display:block}
+.climb-h{margin:2px 0 0}.climb-h b{font-family:var(--f-word);font-size:26px;font-variant-numeric:tabular-nums}
+.climb-party{background:var(--hl);color:var(--hl-ink);font-weight:900;border-radius:10px;padding:8px 10px}
+.peak-row{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.peak-badge{border:1px solid var(--line);border-radius:10px;padding:6px 4px;text-align:center;font-size:12px;font-weight:700;color:var(--muted);background:var(--soft)}
+.peak-badge small{display:block;font-weight:500;font-size:10px}
+.peak-badge.on{color:var(--ink);background:#FFF7CC;border-color:var(--gold)}
 </style>
 
 <div class="app" id="app"></div>
@@ -423,7 +432,7 @@ const SEED=[
 ];
 
 const KEY="c-drill-v1";
-const APP_VER="2026-12-25a";
+const APP_VER="2026-12-27a";
 // ホーム画面に追加（Android Chrome は合図が来たらボタン1つで、iPhone は Safari の共有ボタンから）
 let installPrompt=null;
 const isStandalone=()=>(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true;
@@ -565,6 +574,63 @@ function medalsHTML(){
     const to=Math.max(5,end+1),show=all.slice(Math.max(0,to-5),to),got=all.filter(m=>S.stats.medals[m.id]).length;
     return`<div class="mrow"><p class="mlabel">${c}<span class="note">　${got}個</span></p><div class="medals">${show.map(m=>medalHTML(m)).join("")}</div></div>`;}).join("");
 }
+
+/* ---------- 山登り：覚えた単語の数で登る（学んだ1語＝3m、定着した語は＋7mで計10m）。剱岳→富士山→モンブラン→キリマンジャロ→アコンカグア→エベレスト（各山は0mから） ---------- */
+const PEAKS=[
+  {name:"剱岳",area:"ふるさと富山",h:2999,pts:[["富山湾",0],["馬場島",760],["早月小屋",2224],["山頂",2999]]},
+  {name:"富士山",area:"日本一",h:3776,pts:[["ふもと",0],["五合目",2305],["八合目",3100],["剣ヶ峰（山頂）",3776]]},
+  {name:"モンブラン",area:"ヨーロッパ",h:4806,pts:[["シャモニー",1035],["グーテ小屋",3835],["山頂",4806]]},
+  {name:"キリマンジャロ",area:"アフリカ",h:5895,pts:[["マラングゲート",1870],["キボハット",4703],["ウフルピーク（山頂）",5895]]},
+  {name:"アコンカグア",area:"南米",h:6961,pts:[["プラサ・デ・ムーラス",4300],["キャンプ・コレラ",5970],["山頂",6961]]},
+  {name:"エベレスト",area:"世界一",h:8849,pts:[["ベースキャンプ",5364],["キャンプ2",6400],["サウスコル",7900],["山頂",8849]]}];
+function climbAt(total){let rest=total;for(let i=0;i<PEAKS.length;i++){if(rest<PEAKS[i].h)return{i,e:rest,done:false};rest-=PEAKS[i].h;}return{i:PEAKS.length-1,e:PEAKS[PEAKS.length-1].h,done:true,extra:rest};}
+const CL_LEARN=3,CL_MASTER=7;
+function climbInfo(){
+  const learned=S.words.filter(w=>w.stage>0).length,mastered=S.words.filter(w=>w.stage>=6).length;
+  const total=learned*CL_LEARN+mastered*CL_MASTER;
+  // 着いた地点と日付は覚えておく（最初に開いたときにもう越えていた地点は日付なし）
+  S.climb=S.climb||{reached:{},last:null};
+  const t=today();let base=0,changed=false;const first=S.climb.last===null;
+  PEAKS.forEach((pk,i)=>{pk.pts.forEach((pt,j)=>{const key=i+"-"+j;if(pt[1]>0&&base+pt[1]<=total&&!(key in S.climb.reached)){S.climb.reached[key]=first?"":t;changed=true;}});base+=pk.h;});
+  // 今日どれだけ登ったか：日付が変わったら、その朝の高さを覚える
+  if(!S.climb.day||S.climb.day.d!==t){S.climb.day={d:t,start:first?total:(S.climb.last??total)};changed=true;}
+  if(S.climb.last!==total){S.climb.last=total;changed=true;}
+  if(changed)save();
+  // ペース：最近の正解数から、1日にどれくらい増えているかの目安（直近14日で増えた高さ）
+  S.climb.hist=S.climb.hist||{};if(S.climb.hist[t]!==total){S.climb.hist[t]=total;const ks=Object.keys(S.climb.hist).sort();while(ks.length>30)delete S.climb.hist[ks.shift()];save();}
+  const ks=Object.keys(S.climb.hist).sort(),old=ks.find(k=>k>=addDays(t,-14))||t,span=Math.max(1,(new Date(t)-new Date(old))/864e5);
+  const pace=ks.length>1?(total-S.climb.hist[old])/span:0;
+  return{total,learned,mastered,todayM:total-S.climb.day.start,pace,reached:S.climb.reached,at:climbAt(total)};
+}
+function mountainSVG(pk,e){
+  const ridge=[[8,196],[40,172],[62,158],[80,128],[96,118],[118,84],[132,70],[150,40],[166,14]];
+  const right=[[166,14],[184,44],[200,52],[222,96],[246,120],[272,168],[300,196]];
+  const yAt=h=>196-(h/pk.h)*182;
+  const ptAt=h=>{const y=yAt(h);for(let i=1;i<ridge.length;i++){const[x1,y1]=ridge[i-1],[x2,y2]=ridge[i];if(y<=y1&&y>=y2)return[x1+((y1-y)/(y1-y2||1))*(x2-x1),y];}return ridge[ridge.length-1];};
+  const[cx,cy]=ptAt(e);
+  const snow=pk.h>=3500?'<path d="M150 40 L166 14 L184 44 L174 40 L166 48 L158 38 Z" fill="#fff" opacity=".9"/>':"";
+  const done=ridge.filter(([,y])=>y>=cy).concat([[cx,cy]]);
+  return`<svg class="mt-svg" viewBox="0 0 308 206" width="308" height="206" xmlns="http://www.w3.org/2000/svg"><rect width="308" height="206" fill="#dcecf6" rx="10"/>
+    <path d="M${ridge.map(p=>p.join(" ")).join(" L")} L${right.slice(1).map(p=>p.join(" ")).join(" L")} Z" fill="#7d8a80"/>${snow}
+    <polyline points="${done.map(p=>p.join(",")).join(" ")}" fill="none" stroke="#FFE14F" stroke-width="3.5" stroke-linecap="round"/>
+    ${pk.pts.filter(x=>x[1]>0).map(([n,h])=>{const[x,y]=ptAt(h);return`<circle cx="${x}" cy="${y}" r="3.5" fill="${h<=e?"#FFE14F":"#fff"}" stroke="#22254D" stroke-width="1"/><text x="${x-6}" y="${y+3}" font-size="9" text-anchor="end" fill="#22254D">${n} ${h.toLocaleString()}m</text>`;}).join("")}
+    <text x="${cx}" y="${cy-4}" font-size="18" text-anchor="middle">🧗</text><text x="166" y="10" font-size="9" text-anchor="middle">🚩</text></svg>`;
+}
+function climbHTML(){
+  const c=climbInfo(),{i,e,done}=c.at,pk=PEAKS[i],t=today(),y=addDays(t,-1);
+  const nextPt=pk.pts.find(x=>x[1]>e),left=nextPt?nextPt[1]-e:0,daysLeft=c.pace>0?Math.ceil(left/c.pace):null;
+  const fresh=Object.entries(c.reached).filter(([,d])=>d===t||d===y).map(([key])=>key.split("-").map(Number));
+  const party=fresh.map(([a,b])=>{const P=PEAKS[a],top=b===P.pts.length-1;return`<p class="climb-party">${top?`🎉 ${P.name} 登頂！${a<PEAKS.length-1?`次は${PEAKS[a+1].name}（${PEAKS[a+1].h.toLocaleString()}m）へ`:"世界一の山、制覇！"}`:`🚩 ${P.name}・${P.pts[b][0]}（${P.pts[b][1].toLocaleString()}m）に到着`}</p>`;}).join("");
+  const badges=PEAKS.map((x,k)=>{const key=k+"-"+(x.pts.length-1),on=key in c.reached,d=c.reached[key];return`<span class="peak-badge${on?" on":""}">${on?"🚩":"⛰"} ${x.name}<small>${on?(d?`${Number(d.slice(5,7))}/${Number(d.slice(8))}登頂`:"登頂"):`${x.h.toLocaleString()}m`}</small></span>`;}).join("");
+  return`<section class="card panel climb"><h2>⛰ ${done?"全山制覇！":`${pk.name}に挑戦中`} <span class="note">${pk.area}</span></h2>${party}
+    ${mountainSVG(pk,e)}
+    <p class="climb-h"><b>${Math.floor(e).toLocaleString()}m</b> <span class="note">/ ${pk.h.toLocaleString()}m</span></p>
+    <p class="note">${done?`エベレストの上をさらに ${Math.floor(c.at.extra).toLocaleString()}m 積み重ねています。`:`次は「${nextPt[0]}」まであと${Math.ceil(left)}m${daysLeft?`（今のペースで約${daysLeft}日）`:""}`}</p>
+    <p class="note">学んだ単語 ${c.learned}語 ・ 定着 ${c.mastered}語 ・ 今日 +${c.todayM}m${c.pace>0?` ・ 最近の1日平均 ${Math.round(c.pace)}m`:""}</p>
+    <p class="note">新しく覚えた単語1語で${CL_LEARN}m、しっかり定着（★6段階目）した単語はさらに${CL_MASTER}m（合計${CL_LEARN+CL_MASTER}m）登ります。</p>
+    <div class="peak-row">${badges}</div></section>`;
+}
+
 function rankHTML(){
   const s=S.stats.stars,r=rankOf(s),cur=RANKS[r],nx=RANKS[r+1];
   const pct=nx?Math.round((s-cur.n)/(nx.n-cur.n)*100):100;
@@ -759,6 +825,7 @@ function renderHome(){
   <header class="top"><div><p class="eyebrow">${d.getMonth()+1}月${d.getDate()}日（${"日月火水木金土"[d.getDay()]}）</p><h1>C単語ドリル</h1></div>
     <div class="streak"><b class="star">★</b><b>${S.stats.stars}</b></div></header>
   ${rankHTML()}
+  ${climbHTML()}
   ${a2hsHTML(true)}
   <div class="stats"><div class="stat"><span>連続記録</span><b>${st}<small>日</small></b></div><div class="stat"><span>累計正解</span><b>${S.stats.correct}<small>語</small></b></div><div class="stat"><span>学習時間</span><b>${fmtTime(S.stats.timeMs)}</b></div></div>
   ${storageOK?"":'<p class="warn">この画面では記録を保存できません。Safari や Chrome で開き直してください。</p>'}
