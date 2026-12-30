@@ -458,7 +458,7 @@ const SEED=[
 ];
 
 const KEY="c-drill-v1";
-const APP_VER="2026-12-27g";
+const APP_VER="2026-12-30a";
 // ホーム画面に追加（Android Chrome は合図が来たらボタン1つで、iPhone は Safari の共有ボタンから）
 let installPrompt=null;
 const isStandalone=()=>(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true;
@@ -610,12 +610,13 @@ const PEAKS=[
   {name:"アコンカグア",area:"南米",h:6961,pts:[["プラサ・デ・ムーラス",4300],["キャンプ・コレラ",5970],["山頂",6961]]},
   {name:"エベレスト",area:"世界一",h:8849,pts:[["ベースキャンプ",5364],["キャンプ2",6400],["サウスコル",7900],["山頂",8849]]}];
 function climbAt(total){let rest=total;for(let i=0;i<PEAKS.length;i++){if(rest<PEAKS[i].h)return{i,e:rest,done:false};rest-=PEAKS[i].h;}return{i:PEAKS.length-1,e:PEAKS[PEAKS.length-1].h,done:true,extra:rest};}
-const CL_LEARN=3,CL_MASTER=7;
+const CL_LEARN=3,CL_MASTER=7,CL_OK=1; // CL_OK：ゲーム・単語の問題・テキストの問題、どれでも正解1問ごとに1m
 // 日ごとに登った高さ（記録から毎回計算）：覚えた日×3m＋定着した日×7m＋関連語を「知ってる」にした日×2m
 function climbGains(){
   const g={},add=(d,n)=>{if(d&&n)g[d]=(g[d]||0)+n;};
   S.words.forEach(w=>{if(w.stage>0)add(w.learned,CL_LEARN);if(w.stage>=6)add(w.mastered,CL_MASTER);});
   Object.values(S.relKnow||{}).forEach(r=>{if(RK_M[r.v])add(r.v===2?(r.u||r.d):r.d,RK_M[r.v]);});
+  Object.entries(S.days||{}).forEach(([d,x])=>add(d,(x&&x.c||0)*CL_OK));
   return g;
 }
 function climbInfo(){
@@ -625,7 +626,8 @@ function climbInfo(){
   let ch=false;S.words.forEach(w=>{if(w.stage>=6&&!w.mastered){w.mastered=t;ch=true;}});if(ch)save();
   const learned=S.words.filter(w=>w.stage>0).length,mastered=S.words.filter(w=>w.stage>=6).length;
   const rels=Object.values(S.relKnow||{}),relM=rels.reduce((a,r)=>a+RK_M[r.v],0);
-  const total=learned*CL_LEARN+mastered*CL_MASTER+relM;
+  const okN=Object.values(S.days||{}).reduce((a,x)=>a+(x&&x.c||0),0);
+  const total=learned*CL_LEARN+mastered*CL_MASTER+relM+okN*CL_OK;
   const g=climbGains(),ds=Object.keys(g).sort();
   // 日付のない分（昔の分）は最初から登っていたことにして、地点に着いた日を記録から出す
   let cum=Math.max(0,total-ds.reduce((a,d)=>a+g[d],0));
@@ -633,7 +635,7 @@ function climbInfo(){
   const reached={};let k=0;while(k<marks.length&&marks[k][1]<=cum){reached[marks[k][0]]="";k++;}
   ds.forEach(d=>{cum+=g[d];while(k<marks.length&&marks[k][1]<=cum){reached[marks[k][0]]=d;k++;}});
   let sum=0;for(let i=0;i<14;i++)sum+=g[addDays(t,-i)]||0;
-  return{total,learned,mastered,rels:rels.length,relKnown:rels.filter(r=>r.v===2).length,todayM:g[t]||0,pace:sum/14,reached,at:climbAt(total)};
+  return{total,okN,learned,mastered,rels:rels.length,relKnown:rels.filter(r=>r.v===2).length,todayM:g[t]||0,pace:sum/14,reached,at:climbAt(total)};
 }
 function mountainSVG(pk,e){
   const ridge=[[8,196],[40,172],[62,158],[80,128],[96,118],[118,84],[132,70],[150,40],[166,14]];
@@ -653,15 +655,16 @@ function mountainSVG(pk,e){
 function weekOf(d){const[y,m,dd]=d.split("-").map(Number);const x=new Date(y,m-1,dd);return addDays(d,-((x.getDay()+6)%7));}
 function climbWeeksHTML(){
   const t=today(),w0=weekOf(t),weeks=[...Array(12)].map((_,i)=>addDays(w0,-7*(11-i)));
-  const st={};weeks.forEach(w=>st[w]={l:0,m:0,r:0,rm:0});
+  const st={};weeks.forEach(w=>st[w]={l:0,m:0,r:0,rm:0,c:0});
+  Object.entries(S.days||{}).forEach(([d,x])=>{const k=weekOf(d);if(st[k])st[k].c+=x&&x.c||0;});
   S.words.forEach(w=>{if(w.stage>0&&w.learned){const k=weekOf(w.learned);if(st[k])st[k].l++;}if(w.stage>=6&&w.mastered){const k=weekOf(w.mastered);if(st[k])st[k].m++;}});
   Object.values(S.relKnow||{}).forEach(r=>{if(!RK_M[r.v])return;const k=weekOf(r.v===2?(r.u||r.d):r.d);if(st[k]){st[k].r++;st[k].rm+=RK_M[r.v];}});
-  const val=w=>st[w].l*CL_LEARN+st[w].m*CL_MASTER+st[w].rm;
+  const val=w=>st[w].l*CL_LEARN+st[w].m*CL_MASTER+st[w].rm+st[w].c*CL_OK;
   const max=Math.max(1,...weeks.map(val)),cur=st[w0],last=st[addDays(w0,-7)];
   const best=weeks.reduce((a,w)=>val(w)>val(a)?w:a,weeks[0]);
   const md=d=>`${Number(d.slice(5,7))}/${Number(d.slice(8))}`;
   return`<div class="cw"><h3>1週間ごとに登った高さ</h3>
-    <div class="cw-now"><div><span>今週</span><b>+${val(w0).toLocaleString()}m</b><small>新しく${cur.l}語・定着${cur.m}語・関連${cur.r}語</small></div><div><span>先週</span><b>+${val(addDays(w0,-7)).toLocaleString()}m</b><small>新しく${last.l}語・定着${last.m}語・関連${last.r}語</small></div></div>
+    <div class="cw-now"><div><span>今週</span><b>+${val(w0).toLocaleString()}m</b><small>正解${cur.c}問・新しく${cur.l}語・定着${cur.m}語・関連${cur.r}語</small></div><div><span>先週</span><b>+${val(addDays(w0,-7)).toLocaleString()}m</b><small>正解${last.c}問・新しく${last.l}語・定着${last.m}語・関連${last.r}語</small></div></div>
     <div class="cw-bars">${weeks.map(w=>`<div class="cw-col${w===w0?" now":""}"><em>${val(w)?val(w):""}</em><i style="height:${Math.round(val(w)/max*100)}%"></i><span>${md(w)}</span></div>`).join("")}</div>
     <p class="note">${val(best)?`いちばん登った週：${md(best)}の週 +${val(best).toLocaleString()}m（12週の合計 +${weeks.reduce((a,w)=>a+val(w),0).toLocaleString()}m）`:"週ごとの記録は、ここから貯まっていきます"}</p></div>`;
 }
@@ -675,8 +678,8 @@ function climbHTML(){
     ${mountainSVG(pk,e)}
     <p class="climb-h"><b>${Math.floor(e).toLocaleString()}m</b> <span class="note">/ ${pk.h.toLocaleString()}m</span></p>
     <p class="note">${done?`エベレストの上をさらに ${Math.floor(c.at.extra).toLocaleString()}m 積み重ねています。`:`次は「${nextPt[0]}」まであと${Math.ceil(left)}m${daysLeft?`（今のペースで約${daysLeft}日）`:""}`}</p>
-    <p class="note">学んだ単語 ${c.learned}語 ・ 定着 ${c.mastered}語 ・ 関連語チェック ${c.rels}語（知ってる${c.relKnown}） ・ 今日 +${c.todayM}m${c.pace>0?` ・ 最近の1日平均 ${Math.round(c.pace)}m`:""}</p>
-    <p class="note">新しく覚えた単語1語で${CL_LEARN}m、しっかり定着（★6段階目）した単語はさらに${CL_MASTER}m（合計${CL_LEARN+CL_MASTER}m）登ります。関連語（似た意味・類義語・反対語）は「知ってる」にした単語だけ2m登ります。</p>
+    <p class="note">正解 ${c.okN.toLocaleString()}問 ・ 学んだ単語 ${c.learned}語 ・ 定着 ${c.mastered}語 ・ 関連語チェック ${c.rels}語（知ってる${c.relKnown}） ・ 今日 +${c.todayM}m${c.pace>0?` ・ 最近の1日平均 ${Math.round(c.pace)}m`:""}</p>
+    <p class="note">ゲームでも単語の問題でもテキストの問題でも、<b>正解1問ごとに${CL_OK}m</b>登ります。さらに、新しく覚えた単語1語で${CL_LEARN}m、しっかり定着（★6段階目）した単語はさらに${CL_MASTER}m（合計${CL_LEARN+CL_MASTER}m）登ります。関連語（似た意味・類義語・反対語）は「知ってる」にした単語だけ2m登ります。</p>
     <div class="peak-row">${badges}</div>${climbWeeksHTML()}</section>`;
 }
 
